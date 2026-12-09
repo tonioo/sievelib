@@ -219,6 +219,17 @@ application (there isn't any shell provided)::
   True
   >>>
 
+Timeout
+^^^^^^^
+
+By default, connection and read and write operations timeout after 5 seconds.
+You can change that by  adding the timeout argument:
+
+  >>> c = Client("server.example.com", timeout=10)
+
+A timeout raises ``sievelib.managesieve.Error``. ``timeout<=0`` is
+refused with ``ValueError``.
+
 Additional documentation is available with source code.
 
 .. |latest-version| image:: https://badge.fury.io/py/sievelib.svg

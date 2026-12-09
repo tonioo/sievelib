@@ -1,5 +1,7 @@
 """Managesieve test cases."""
 
+import socket
+import time
 import unittest
 from unittest import mock
 import warnings
@@ -320,6 +322,90 @@ if envelope :contains "to" "tmartin+sent" {
         )
         content = self.client.getscript("main_script")
         self.assertEqual(content, 'require "fileinto";\n\nkeep;')
+
+    def test_timeout(self, mock_socket):
+        """Test that timeout is used to connect and for reads/writes."""
+        self.client = managesieve.Client("127.0.0.1", timeout=7)
+        self.authenticate(mock_socket)
+        # once by create_connection, once by connect()
+        self.assertEqual(
+            mock_socket.return_value.settimeout.call_args_list,
+            [mock.call(7), mock.call(7)],
+        )
+
+    def test_zero_timeout(self, mock_socket):
+        """Test that timeout=0 (non-blocking socket) is refused."""
+        with self.assertRaises(ValueError):
+            managesieve.Client("127.0.0.1", timeout=0)
+
+    def test_negative_timeout(self, mock_socket):
+        """Test that timeout=-1 (non-blocking socket) is refused."""
+        with self.assertRaises(ValueError):
+            managesieve.Client("127.0.0.1", timeout=-1)
+
+    def test_connect_timeout(self, mock_socket):
+        """Test that a connection timeout raises Error."""
+        with mock.patch(
+            "socket.create_connection", side_effect=TimeoutError("timed out")
+        ):
+            with self.assertRaisesRegex(managesieve.Error, "Connection to server"):
+                self.client.connect("user", "password")
+
+    def test_read_timeout(self, mock_socket):
+        """Test that a read timeout raises Error."""
+        mock_socket.return_value.recv.side_effect = TimeoutError("timed out")
+        with self.assertRaisesRegex(managesieve.Error, "Failed to read"):
+            self.client.connect("user", "password")
+
+    def test_write_timeout(self, mock_socket):
+        """Test that a write timeout raises Error."""
+        self.authenticate(mock_socket)
+        mock_socket.return_value.sendall.side_effect = TimeoutError("timed out")
+        with self.assertRaisesRegex(managesieve.Error, "Failed to send"):
+            self.client.listscripts()
+
+    def test_tls_handshake_timeout(self, mock_socket):
+        """Test that a timeout during the TLS handshake raises Error."""
+        with mock.patch.object(
+            managesieve.ssllib.SSLContext,
+            "wrap_socket",
+            side_effect=TimeoutError("timed out"),
+        ):
+            with self.assertRaisesRegex(managesieve.Error, "SSL handshake"):
+                self.client.connect("user", "password", ssl=True)
+
+    def test_tls_keeps_timeout(self, mock_socket):
+        """Test that the TLS socket is created from the timed out socket."""
+        self.client = managesieve.Client("127.0.0.1", timeout=7)
+        tls_sock = mock.MagicMock()
+        tls_sock.recv.side_effect = (AUTHENTICATION,)
+        with mock.patch.object(
+            managesieve.ssllib.SSLContext, "wrap_socket", return_value=tls_sock
+        ) as wrap_socket:
+            self.client.connect("user", "password", ssl=True)
+        # the plain socket got the timeout before being wrapped;
+        # SSLContext.wrap_socket copies it to the TLS socket
+        self.assertIs(wrap_socket.call_args.args[0], mock_socket.return_value)
+        mock_socket.return_value.settimeout.assert_called_with(7)
+
+
+class ManageSieveRealSocketTestCase(unittest.TestCase):
+    """Timeout tests against a real local socket."""
+
+    def test_silent_server(self):
+        """Test a server that accepts TCP but never answers."""
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(server.close)
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        # never accept(): the kernel completes the TCP handshake,
+        # so the timeout fires while reading the greeting
+        port = server.getsockname()[1]
+        client = managesieve.Client("127.0.0.1", port, timeout=1)
+        start = time.monotonic()
+        with self.assertRaisesRegex(managesieve.Error, "Failed to read"):
+            client.connect("user", "password")
+        self.assertLess(time.monotonic() - start, 3)
 
 
 if __name__ == "__main__":

@@ -74,7 +74,6 @@ def authentication_required(meth):
 
 class Client:
     read_size = 4096
-    read_timeout = 5
 
     def __init__(
         self,
@@ -82,11 +81,16 @@ class Client:
         srvport: int = 4190,
         srvhostname: Optional[str] = None,
         debug: bool = False,
+        timeout: float = 5,
     ):
+        # Set before any check: __del__ reads it, even when __init__ raises
+        self.sock: socket.socket = None
+        if timeout <= 0:
+            raise ValueError("Non-blocking socket (timeout<=0) is not supported")
+        self.timeout = timeout
         self.srvaddr = srvaddr
         self.srvport = srvport
         self.__debug = debug
-        self.sock: socket.socket = None
         self.__read_buffer: bytes = b""
         self.authenticated: bool = False
         self.errcode: bytes = None
@@ -121,7 +125,7 @@ class Client:
         enough data is available from it, we return that data.
 
         Eventually, we try to grab the missing part from the server
-        for Client.read_timeout seconds. If no data can be
+        for ``timeout`` seconds. If no data can be
         retrieved, or if the connection is closed before the whole
         block is received, it is considered as a fatal error and an
         'Error' exception is raised.
@@ -156,7 +160,7 @@ class Client:
         is not empty, we try to find an entire line to return.
 
         If we failed, we try to read new content from the server for
-        Client.read_timeout seconds. If no data can be
+        ``timeout``  seconds. If no data can be
         retrieved, or if the connection is closed, it is considered
         as a fatal error and an 'Error' exception is raised.
 
@@ -299,10 +303,13 @@ class Client:
         if args:
             tosend += b" " + b" ".join(self.__prepare_args(args))
         self.__dprint(b"Command: " + tosend)
-        self.sock.sendall(tosend + CRLF)
-        if extralines:
-            for l in extralines:
-                self.sock.sendall(l + CRLF)
+        try:
+            self.sock.sendall(tosend + CRLF)
+            if extralines:
+                for l in extralines:
+                    self.sock.sendall(l + CRLF)
+        except OSError as e:
+            raise Error("Failed to send data to the server: %s" % str(e))
         code, data, content = self.__read_response(nblines)
 
         if isinstance(code, bytes):
@@ -475,7 +482,11 @@ class Client:
     def __enable_ssl(
         self, keyfile: Optional[str] = None, certfile: Optional[str] = None
     ):
-        """Enable encryption for current socket."""
+        """Enable encryption for current socket.
+
+        The wrapped socket keeps the timeout of the plain socket. A
+        timeout during the handshake is reported as an 'Error'.
+        """
         context = ssllib.create_default_context()
         if certfile is not None:
             context.load_cert_chain(certfile, keyfile=keyfile)
@@ -483,6 +494,8 @@ class Client:
             nsock = context.wrap_socket(self.sock, server_hostname=self.srvhostname)
         except ssllib.SSLError as e:
             raise Error("SSL error: %s" % str(e))
+        except OSError as e:
+            raise Error("SSL handshake failed: %s" % str(e))
         self.sock = nsock
 
     def __starttls(self, **kwargs) -> bool:
@@ -566,12 +579,17 @@ class Client:
         :param ssl: use implict TLS/SSL when connecting
         :param authmech: prefered authenticate mechanism
         :rtype: boolean
+
+        The connection uses the ``timeout`` given to the constructor
+        (socket default if None). Reads and writes then use ``timeout``.
         """
         if authmech is not None and authmech not in SUPPORTED_AUTH_MECHS:
             raise Error("Unsupported authentication mechanism: %s" % authmech)
         try:
-            self.sock = socket.create_connection((self.srvaddr, self.srvport))
-            self.sock.settimeout(Client.read_timeout)
+            self.sock = socket.create_connection(
+                (self.srvaddr, self.srvport), self.timeout
+            )
+            self.sock.settimeout(self.timeout)
         except socket.error as msg:
             raise Error("Connection to server failed: %s" % str(msg))
 
