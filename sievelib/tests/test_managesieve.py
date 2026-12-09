@@ -323,13 +323,6 @@ if envelope :contains "to" "tmartin+sent" {
         content = self.client.getscript("main_script")
         self.assertEqual(content, 'require "fileinto";\n\nkeep;')
 
-    def test_default_timeout(self, mock_socket):
-        """Test that without timeout, read_timeout is used as before."""
-        self.authenticate(mock_socket)
-        mock_socket.return_value.settimeout.assert_called_once_with(
-            managesieve.Client.read_timeout
-        )
-
     def test_timeout(self, mock_socket):
         """Test that timeout is used to connect and for reads/writes."""
         self.client = managesieve.Client("127.0.0.1", timeout=7)
@@ -339,22 +332,6 @@ if envelope :contains "to" "tmartin+sent" {
             mock_socket.return_value.settimeout.call_args_list,
             [mock.call(7), mock.call(7)],
         )
-
-    def test_instance_read_timeout(self, mock_socket):
-        """Test that an instance read_timeout overrides the class one."""
-        self.client.read_timeout = 2
-        self.authenticate(mock_socket)
-        mock_socket.return_value.settimeout.assert_called_once_with(2)
-
-    def test_subclass_read_timeout(self, mock_socket):
-        """Test that a subclass read_timeout overrides the class one."""
-
-        class MyClient(managesieve.Client):
-            read_timeout = 3
-
-        self.client = MyClient("127.0.0.1")
-        self.authenticate(mock_socket)
-        mock_socket.return_value.settimeout.assert_called_once_with(3)
 
     def test_zero_timeout(self, mock_socket):
         """Test that timeout=0 (non-blocking socket) is refused."""

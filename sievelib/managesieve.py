@@ -586,7 +586,9 @@ class Client:
         if authmech is not None and authmech not in SUPPORTED_AUTH_MECHS:
             raise Error("Unsupported authentication mechanism: %s" % authmech)
         try:
-            self.sock = socket.create_connection((self.srvaddr, self.srvport), self.timeout)
+            self.sock = socket.create_connection(
+                (self.srvaddr, self.srvport), self.timeout
+            )
             self.sock.settimeout(self.timeout)
         except socket.error as msg:
             raise Error("Connection to server failed: %s" % str(msg))
