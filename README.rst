@@ -222,10 +222,8 @@ application (there isn't any shell provided)::
 Timeout
 ^^^^^^^
 
-By default, reads and writes time out after ``Client.read_timeout``
-seconds (5) and the connection uses the socket default timeout. Pass
-``timeout`` to use the same value for the connection and for every
-read and write::
+By default, connection and read and write operations timeout after 5 seconds.
+You can change that by  adding the timeout argument:
 
   >>> c = Client("server.example.com", timeout=10)
 

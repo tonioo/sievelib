@@ -74,7 +74,6 @@ def authentication_required(meth):
 
 class Client:
     read_size = 4096
-    read_timeout = 5
 
     def __init__(
         self,
@@ -82,11 +81,11 @@ class Client:
         srvport: int = 4190,
         srvhostname: Optional[str] = None,
         debug: bool = False,
-        timeout: Optional[float] = None,
+        timeout: float = 5,
     ):
         # Set before any check: __del__ reads it, even when __init__ raises
         self.sock: socket.socket = None
-        if timeout is not None and timeout <= 0:
+        if timeout <= 0:
             raise ValueError("Non-blocking socket (timeout<=0) is not supported")
         self.timeout = timeout
         self.srvaddr = srvaddr
@@ -126,7 +125,7 @@ class Client:
         enough data is available from it, we return that data.
 
         Eventually, we try to grab the missing part from the server
-        for ``timeout`` (or ``read_timeout``) seconds. If no data can be
+        for ``timeout`` seconds. If no data can be
         retrieved, or if the connection is closed before the whole
         block is received, it is considered as a fatal error and an
         'Error' exception is raised.
@@ -161,7 +160,7 @@ class Client:
         is not empty, we try to find an entire line to return.
 
         If we failed, we try to read new content from the server for
-        ``timeout`` (or ``read_timeout``) seconds. If no data can be
+        ``timeout``  seconds. If no data can be
         retrieved, or if the connection is closed, it is considered
         as a fatal error and an 'Error' exception is raised.
 
@@ -582,21 +581,13 @@ class Client:
         :rtype: boolean
 
         The connection uses the ``timeout`` given to the constructor
-        (socket default if None). Reads and writes then use ``timeout``,
-        or ``read_timeout`` if no timeout was given.
+        (socket default if None). Reads and writes then use ``timeout``.
         """
         if authmech is not None and authmech not in SUPPORTED_AUTH_MECHS:
             raise Error("Unsupported authentication mechanism: %s" % authmech)
         try:
-            if self.timeout is not None:
-                self.sock = socket.create_connection(
-                    (self.srvaddr, self.srvport), self.timeout
-                )
-            else:
-                self.sock = socket.create_connection((self.srvaddr, self.srvport))
-            self.sock.settimeout(
-                self.timeout if self.timeout is not None else self.read_timeout
-            )
+            self.sock = socket.create_connection((self.srvaddr, self.srvport), self.timeout)
+            self.sock.settimeout(self.timeout)
         except socket.error as msg:
             raise Error("Connection to server failed: %s" % str(msg))
 
