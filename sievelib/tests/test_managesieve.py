@@ -364,6 +364,17 @@ if envelope :contains "to" "tmartin+sent" {
         with self.assertRaisesRegex(managesieve.Error, "Failed to send"):
             self.client.listscripts()
 
+    def test_starttls_rejects_buffered_plaintext(self, mock_socket):
+        """Reject plaintext buffered beyond the STARTTLS response."""
+        sock = mock_socket.return_value
+        sock.recv.side_effect = (CAPABILITIES + b"OK\r\n", b"OK\r\n\r\n")
+        with self.assertRaisesRegex(
+            managesieve.Error, "^unexpected data after STARTTLS response$"
+        ):
+            self.client.connect("user", "password", starttls=True)
+        sock.sendall.assert_called_once_with(b"STARTTLS\r\n")
+        sock.close.assert_called_once()
+
     def test_tls_handshake_timeout(self, mock_socket):
         """Test that a timeout during the TLS handshake raises Error."""
         with mock.patch.object(

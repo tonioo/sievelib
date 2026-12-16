@@ -512,6 +512,11 @@ class Client:
         code, data = self.__send_command("STARTTLS")
         if code != "OK":
             return False
+        if self.__read_buffer:
+            self.__read_buffer = b""
+            self.sock.close()
+            self.sock = None
+            raise Error("unexpected data after STARTTLS response")
         self.__enable_ssl(**kwargs)
         self.__capabilities = {}
         self.__get_capabilities()
