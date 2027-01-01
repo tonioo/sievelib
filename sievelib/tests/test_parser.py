@@ -44,6 +44,18 @@ class Quota_notificationCommand(sievelib.commands.ActionCommand):
     ]
 
 
+class SpeedCommand(sievelib.commands.ActionCommand):
+    args_definition = [
+        {
+            "name": "speed",
+            "type": ["tag"],
+            "values": [":speed"],
+            "extra_arg": {"type": ["string", "stringlist"], "values": ['"Fast"']},
+            "required": True,
+        },
+    ]
+
+
 class SieveTest(unittest.TestCase):
     def setUp(self):
         self.parser = Parser()
@@ -94,6 +106,12 @@ class AdditionalCommands(SieveTest):
         quota_notification_sieve = """# Filter: Testrule\nquota_notification :subject "subject here" :recipient ["somerecipient@example.com"];\n"""
         self.compilation_ok(quota_notification_sieve)
         self.sieve_is(quota_notification_sieve)
+
+    def test_extra_arg_values(self):
+        sievelib.commands.add_commands(SpeedCommand)
+        self.compilation_ok(b'speed :speed "Fast";')
+        self.compilation_ko(b'speed :speed "slow";')
+        self.compilation_ko(b'speed :speed ["Fast"];')
 
 
 class ValidEncodings(SieveTest):
@@ -417,6 +435,66 @@ elsif (type: control)
 else (type: control)
     fileinto (type: action)
         "personal"
+"""
+        )
+
+    def test_comparator_extension(self):
+        """From the example in RFC 5231, section 7."""
+        self.compilation_ok(
+            b"""
+require ["relational", "comparator-i;ascii-numeric", "fileinto"];
+
+if header :value "lt" :comparator "i;ascii-numeric" ["x-priority"] ["3"] {
+    fileinto "Priority";
+} elsif address :count "gt" :comparator "i;ascii-numeric" ["to"] ["5"] {
+    fileinto "SPAM";
+}
+"""
+        )
+        self.representation_is(
+            """
+require (type: control)
+    ["relational","comparator-i;ascii-numeric","fileinto"]
+if (type: control)
+    header (type: test)
+        :comparator
+        "i;ascii-numeric"
+        :value
+        "lt"
+        ["x-priority"]
+        ["3"]
+    fileinto (type: action)
+        "Priority"
+elsif (type: control)
+    address (type: test)
+        :comparator
+        "i;ascii-numeric"
+        :count
+        "gt"
+        ["to"]
+        ["5"]
+    fileinto (type: action)
+        "SPAM"
+"""
+        )
+
+    def test_unicode_comparator(self):
+        self.compilation_ok(
+            b"""
+require "comparator-i;unicode-casemap";
+
+if header :comparator "i;unicode-casemap" :contains "Subject" "x" {
+    discard;
+}
+"""
+        )
+        self.sieve_is(
+            """require ["comparator-i;unicode-casemap"];
+
+# Filter: Unnamed rule 1
+if header :comparator "i;unicode-casemap" :contains "Subject" "x" {
+    discard;
+}
 """
         )
 
@@ -1038,6 +1116,21 @@ if header :isnot "Sent" 10000 {
   stop;
 }
 """
+        )
+
+    def test_comparator_not_loaded(self):
+        self.compilation_ko(
+            b"""
+require "relational";
+
+if header :value "gt" :comparator "i;ascii-numeric" "X-Spam-Score" "5" {
+    discard;
+}
+"""
+        )
+        self.assertEqual(
+            self.parser.error,
+            "line 4: extension 'comparator-i;ascii-numeric' not loaded",
         )
 
     def test_bad_comparator_value(self):
