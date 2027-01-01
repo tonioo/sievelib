@@ -87,6 +87,7 @@ class CommandExtraArg(TypedDict):
     values: NotRequired[List[str]]
     valid_for: NotRequired[List[str]]
     required: NotRequired[bool]
+    extension_values: NotRequired[Dict[str, str]]
 
 
 class CommandArg(TypedDict):
@@ -107,7 +108,14 @@ comparator: CommandArg = {
     "name": "comparator",
     "type": ["tag"],
     "values": [":comparator"],
-    "extra_arg": {"type": "string", "values": ['"i;octet"', '"i;ascii-casemap"']},
+    "extra_arg": {
+        "type": "string",
+        "values": ['"i;octet"', '"i;ascii-casemap"'],
+        "extension_values": {
+            '"i;ascii-numeric"': "comparator-i;ascii-numeric",
+            '"i;unicode-casemap"': "comparator-i;unicode-casemap",
+        },
+    },
     "required": False,
 }
 address_part: CommandArg = {
@@ -406,7 +414,10 @@ class Command:
         return self._type
 
     def __is_valid_value_for_arg(
-        self, arg: CommandArg, value: str, check_extension: bool = True
+        self,
+        arg: Union[CommandArg, CommandExtraArg],
+        value: str,
+        check_extension: bool = True,
     ) -> bool:
         """Check if value is allowed for arg
 
@@ -421,6 +432,10 @@ class Command:
         """
         if "values" not in arg and "extension_values" not in arg:
             return True
+        if "values" in arg and value in arg["values"]:
+            return True
+        if not isinstance(value, str):
+            return False
         if "values" in arg and value.lower() in arg["values"]:
             return True
         if "extension_values" in arg:
@@ -487,11 +502,11 @@ class Command:
             return False
 
         if self.curarg is not None and "extra_arg" in self.curarg:
-            condition: bool = atype in self.curarg["extra_arg"]["type"] and (
-                "values" not in self.curarg["extra_arg"]
-                or avalue in self.curarg["extra_arg"]["values"]
+            extra_arg = self.curarg["extra_arg"]
+            valid = atype in extra_arg["type"] and self.__is_valid_value_for_arg(
+                extra_arg, avalue, check_extension
             )
-            if condition:
+            if valid:
                 if add:
                     self.extra_arguments[self.curarg["name"]] = avalue
                 self.curarg = None
